@@ -1,0 +1,51 @@
+name: Сборка APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Android SDK уже установлен на серверах GitHub, дополнительные модули не нужны
+      - name: Проверка окружения
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || echo "Android SDK не найден"
+          java -version
+
+      - name: Сборка
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Переименование
+        run: cp app/build/outputs/apk/release/app-release.apk MyCalendar.apk
+
+      - name: Загрузка в артефакты
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: MyCalendar-apk
+          path: MyCalendar.apk
+
+      # готовый APK как прямая ссылка во вкладке Releases - удобно скачать прямо с телефона
+      - name: Публикация в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" MyCalendar.apk \
+            --title "Мой календарь, сборка ${{ github.run_number }}" \
+            --notes "Скачайте MyCalendar.apk и установите на телефон." \
+            --latest
