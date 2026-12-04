@@ -11,50 +11,48 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      # проект может лежать в корне или во вложенной папке (например, MyCalendar/)
-      - name: Поиск проекта
-        id: proj
-        run: |
-          f=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
-          if [ -z "$f" ]; then
-            echo "::error::Файлы проекта не загружены: в репозитории нет settings.gradle.kts и папки app"
-            ls -la
-            exit 1
-          fi
-          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
-          echo "Проект найден в: $(dirname "$f")"
-
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK уже установлен на серверах GitHub, дополнительные модули не нужны
+      - name: Проверка окружения
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || echo "Android SDK не найден"
+          java -version
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
+      # если файлы wrapper загрузились в корень, переносим их на место
+      - name: Подготовка Gradle
+        run: |
+          mkdir -p gradle/wrapper
+          if [ -f gradle-wrapper.jar ]; then mv gradle-wrapper.jar gradle/wrapper/; fi
+          if [ -f gradle-wrapper.properties ]; then mv gradle-wrapper.properties gradle/wrapper/; fi
+          chmod +x gradlew
+          ls -la gradle/wrapper
 
       - name: Сборка
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Переименование
-        run: cp "${{ steps.proj.outputs.dir }}/app/build/outputs/apk/release/app-release.apk" MyCalendar.apk
+        run: cp app/build/outputs/apk/release/app-release.apk MyCalendar.apk
 
       - name: Загрузка в артефакты
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: MyCalendar-apk
           path: MyCalendar.apk
 
       # готовый APK как прямая ссылка во вкладке Releases - удобно скачать прямо с телефона
       - name: Публикация в Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Мой календарь, сборка ${{ github.run_number }}
-          files: MyCalendar.apk
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" MyCalendar.apk \
+            --title "Мой календарь, сборка ${{ github.run_number }}" \
+            --notes "Скачайте MyCalendar.apk и установите на телефон." \
+            --latest
