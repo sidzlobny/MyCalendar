@@ -13,6 +13,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # проект может лежать в корне или во вложенной папке (например, MyCalendar/)
+      - name: Поиск проекта
+        id: proj
+        run: |
+          f=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
+          if [ -z "$f" ]; then
+            echo "::error::Файлы проекта не загружены: в репозитории нет settings.gradle.kts и папки app"
+            ls -la
+            exit 1
+          fi
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+          echo "Проект найден в: $(dirname "$f")"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,10 +38,11 @@ jobs:
           gradle-version: "8.7"
 
       - name: Сборка
-        run: gradle assembleRelease --no-daemon
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Переименование
-        run: cp app/build/outputs/apk/release/app-release.apk MyCalendar.apk
+        run: cp "${{ steps.proj.outputs.dir }}/app/build/outputs/apk/release/app-release.apk" MyCalendar.apk
 
       - name: Загрузка в артефакты
         uses: actions/upload-artifact@v4
@@ -36,7 +50,7 @@ jobs:
           name: MyCalendar-apk
           path: MyCalendar.apk
 
-      # Готовый APK как прямая ссылка во вкладке Releases - удобно скачать прямо с телефона
+      # готовый APK как прямая ссылка во вкладке Releases - удобно скачать прямо с телефона
       - name: Публикация в Releases
         uses: softprops/action-gh-release@v2
         with:
